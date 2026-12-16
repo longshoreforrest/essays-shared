@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="fi"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Jaettu aineisto</title>
+<style>
+:root{--bg:#f6f4ee;--card:#fff;--ink:#151821;--ink2:#3a3f4d;--mut:#6b7080;--line:#dedad0;--gov:#0d7a6b}
+*{box-sizing:border-box}html,body{margin:0;height:100%}
+body{background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:920px;margin:0 auto;padding:48px 20px 64px}
+h1{font:600 34px/1.15 Georgia,"Times New Roman",serif;margin:0 0 8px}
+.sub{font:400 19px/1.4 Georgia,serif;color:var(--ink2);margin:0 0 10px}
+.note{color:var(--mut);font-size:14px;margin:0 0 28px}
+h2{font:600 13px/1 ui-monospace,Menlo,monospace;letter-spacing:.14em;text-transform:uppercase;color:var(--mut);margin:30px 0 12px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:14px}
+a.card{display:block;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px 18px;color:inherit;text-decoration:none}
+a.card:hover,a.card:focus{border-color:var(--gov);outline:none}
+.card b{display:block;font:600 18px/1.25 Georgia,serif;margin-bottom:6px}
+.card p{margin:0;color:var(--ink2);font-size:14.5px}
+.card small{display:block;margin-top:10px;color:var(--mut);font-size:12.5px}
+#msg{max-width:620px;margin:18vh auto 0;padding:0 20px;text-align:center;color:var(--ink2)}
+#view{position:fixed;inset:0;display:none;flex-direction:column;background:#0a0d16}
+#bar{display:flex;gap:10px;align-items:center;padding:8px 12px;background:#151821;color:#eef0f6;font-size:14px}
+#bar a,#bar button{color:#eef0f6;background:#2a3350;border:0;border-radius:8px;padding:7px 12px;font:inherit;text-decoration:none;cursor:pointer}
+#bar span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#frame{flex:1;border:0;width:100%;background:#fff}
+#pdf{flex:1;overflow:auto;-webkit-overflow-scrolling:touch;background:#3a3d44;display:none;padding:8px 0 40px}
+#pdf .pg{margin:0 auto 8px;background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.4);position:relative}
+#pdf canvas{display:block;width:100%;height:100%}
+#pn{flex:none;color:#c3c9d8;font-variant-numeric:tabular-nums}
+@media (max-width:640px){#bar{gap:6px;padding:6px 8px;font-size:13px}#tab{display:none}#bar a,#bar button{padding:7px 9px}}
+</style></head><body>
+<div id="msg">Avataan…</div>
+<main id="home" hidden></main>
+<div id="view"><div id="bar"><button id="back">← Sisällys</button><span id="vt"></span><span id="pn"></span><a id="tab" target="_blank" rel="noopener">Avaa uuteen välilehteen</a><a id="dl">Lataa</a></div><iframe id="frame" title="Document"></iframe><div id="pdf"></div></div>
+<script>
+(function(){
+  var UI={"lang":"fi","pageTitle":"Jaettu aineisto","opening":"Avataan…","openingItem":"Avataan: ","back":"← Sisällys","newTab":"Avaa uuteen välilehteen","download":"Lataa","updated":" Päivitetty ","pdf":"PDF","slides":"Slides","kb":"kt","cannotOpen":"Dokumenttia ei voitu avata.","noKey":"Tämä sivu aukeaa vain koko linkillä, jossa avain on mukana. Pyydä linkki lähettäjältä.","noCrypto":"Tämä selain ei osaa avata aineistoa (ei Web Cryptoa). Käytä ajantasaista selainta https-yhteydellä.","damaged":"Linkin avain on vioittunut. Pyydä linkki uudelleen.","wrongKey":"Linkin avain ei sovi. Tarkista, että koko linkki kopioitui."};
+  var $=function(i){return document.getElementById(i)}, key=null, man=null, urls={}, bufs={}, pdfjs=null, cur=null;
+  function params(){var o={};location.hash.replace(/^#/,'').split('&').forEach(function(p){var i=p.indexOf('=');if(i>0)o[p.slice(0,i)]=decodeURIComponent(p.slice(i+1))});return o}
+  function b64u(s){s=s.replace(/-/g,'+').replace(/_/g,'/');while(s.length%4)s+='=';var b=atob(s),a=new Uint8Array(b.length);for(var i=0;i<b.length;i++)a[i]=b.charCodeAt(i);return a}
+  function fail(t){$('home').hidden=true;$('view').style.display='none';$('msg').style.display='block';$('msg').textContent=t}
+  function get(path){return fetch(path,{cache:'no-cache'}).then(function(r){if(!r.ok)throw new Error('fetch');return r.arrayBuffer()}).then(function(buf){return crypto.subtle.decrypt({name:'AES-GCM',iv:new Uint8Array(buf,0,12)},key,new Uint8Array(buf,12))})}
+  function esc(s){return String(s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}
+  function home(){
+    var k=params().k, h='<h1>'+esc(man.title)+'</h1><p class="sub">'+esc(man.subtitle)+'</p><p class="note">'+esc(man.note)+esc(UI.updated)+esc(man.generated)+'.</p>', g=null;
+    man.items.forEach(function(it){
+      if(it.group!==g){ if(g!==null)h+='</div>'; g=it.group; h+='<h2>'+esc(g)+'</h2><div class="grid">' }
+      h+='<a class="card" href="#k='+encodeURIComponent(k)+'&d='+it.id+'"><b>'+esc(it.title)+'</b><p>'+esc(it.desc)+'</p><small>'+esc(it.label||(it.mime==='application/pdf'?UI.pdf:UI.slides))+' · '+(it.size<1048576?Math.max(1,Math.round(it.size/1024))+' '+UI.kb:(it.size/1048576).toFixed(1)+' MB')+' · '+esc(it.modified)+'</small></a>';
+    });
+    $('home').innerHTML=h+'</div>'; $('msg').style.display='none'; $('view').style.display='none'; $('home').hidden=false; $('frame').removeAttribute('src'); closePdf(); document.title=man.title;
+  }
+  function loadPdfjs(){
+    if(pdfjs) return Promise.resolve(pdfjs);
+    if(typeof Promise.withResolvers!=='function'){Promise.withResolvers=function(){var a,b,p=new Promise(function(x,y){a=x;b=y});return {promise:p,resolve:a,reject:b}}}
+    return import('./v/pdf.min.mjs').then(function(m){m.GlobalWorkerOptions.workerSrc='./v/worker-shim.mjs';pdfjs=m;return m});
+  }
+  function closePdf(){ if(cur){try{cur.io.disconnect();cur.doc.destroy()}catch(e){} cur=null} $('pdf').innerHTML=''; $('pdf').style.display='none'; $('pn').textContent='' }
+  function showPdf(buf){
+    var box=$('pdf'); closePdf(); box.style.display='block'; $('frame').style.display='none';
+    return loadPdfjs().then(function(lib){return lib.getDocument({data:new Uint8Array(buf.slice(0))}).promise}).then(function(doc){
+      return doc.getPage(1).then(function(p1){
+        var v=p1.getViewport({scale:1}), w=Math.min(box.clientWidth-12,1100), h=Math.round(w*v.height/v.width), n=doc.numPages, st={doc:doc,io:null};
+        var dpr=Math.min(window.devicePixelRatio||1,2);
+        function draw(el){
+          if(el._c) return; var c=document.createElement('canvas'); el._c=c; el.appendChild(c);
+          doc.getPage(+el.dataset.n).then(function(pg){ if(el._c!==c) return; var vp=pg.getViewport({scale:w/v.width*dpr}); c.width=Math.floor(vp.width); c.height=Math.floor(vp.height); return pg.render({canvasContext:c.getContext('2d'),viewport:vp}).promise }).catch(function(){});
+        }
+        function drop(el){ if(el._c){ el._c.width=0; el._c.height=0; el.removeChild(el._c); el._c=null } }
+        st.io=new IntersectionObserver(function(es){es.forEach(function(e){ if(e.isIntersecting) draw(e.target); else drop(e.target) })},{root:box,rootMargin:'1200px 0px'});
+        for(var i=1;i<=n;i++){ var d=document.createElement('div'); d.className='pg'; d.dataset.n=i; d.style.width=w+'px'; d.style.height=h+'px'; box.appendChild(d); st.io.observe(d) }
+        function pn(){ $('pn').textContent=Math.min(n,Math.floor((box.scrollTop+box.clientHeight/2)/(h+8))+1)+' / '+n } box.onscroll=pn; pn(); box.scrollTop=0;
+        cur=st;
+      });
+    });
+  }
+  function open(id){
+    var it=man.items.filter(function(x){return x.id===id})[0]; if(!it) return home();
+    var pdf=it.mime==='application/pdf';
+    $('home').hidden=true; $('msg').style.display='block'; $('msg').textContent=UI.openingItem+it.title+'…';
+    var p=(bufs[id]?Promise.resolve(bufs[id]):get(it.blob).then(function(buf){bufs[id]=buf;return buf})).then(function(buf){
+      if(!urls[id])urls[id]=URL.createObjectURL(new Blob([buf],{type:it.mime+(pdf?'':';charset=utf-8')}));
+      return it.name?prefetch().then(function(){return buf}):buf});
+    p.then(function(buf){ var u=urls[id]; $('vt').textContent=it.title; $('tab').href=u; $('dl').href=u; $('dl').setAttribute('download',it.id+(pdf?'.pdf':'.html')); document.title=it.title;
+        $('view').style.display='flex';
+        if(pdf) return showPdf(buf).then(function(){ $('msg').style.display='none' });
+        closePdf(); $('frame').style.display='block'; var at=params().at; $('frame').src=it.name?pageUrl(it,params().q,at):u+(at?'#'+at:''); $('msg').style.display='none'; setTimeout(function(){try{$('frame').focus()}catch(e){}},300) })
+     .catch(function(e){console.error(e);fail(UI.cannotOpen)});
+  }
+  // Linked HTML documents (items with a "name"). A blob: page cannot follow relative links, so the loader
+  // keeps every named document decrypted, hands out blob: URLs for them (window.__enc.url, used by pages
+  // that build their own links) and turns clicks on relative links into loader routes. The query string a
+  // link carries is given to the page as window.__ENC_Q__ (a blob: URL has none of its own).
+  var blobs={};
+  function byName(nm){nm=(nm||'').replace(/^\.\//,'');if(nm===''||nm==='.')nm='index.html';return man.items.filter(function(x){return x.name===nm})[0]}
+  function pageUrl(it,q,hash){
+    var s=new TextDecoder().decode(bufs[it.id]), inj='<script>window.__ENC_Q__='+JSON.stringify(q||'')+'<\/script>', m=/<head[^>]*>/i.exec(s);
+    s=m?s.slice(0,m.index+m[0].length)+inj+s.slice(m.index+m[0].length):inj+s;
+    var u=URL.createObjectURL(new Blob([s],{type:'text/html;charset=utf-8'})); blobs[u]={id:it.id,q:q||''};
+    return u+(hash?'#'+hash:'');
+  }
+  window.__enc={url:function(path,q,hash){var it=byName(path);return it&&bufs[it.id]?pageUrl(it,q,hash):'about:blank'}};
+  function prefetch(){return Promise.all(man.items.filter(function(x){return x.name&&!bufs[x.id]}).map(function(x){return get(x.blob).then(function(b){bufs[x.id]=b})}))}
+  function go(id,q,at){var k=params().k;if(!id){location.hash='k='+encodeURIComponent(k);return}location.hash='k='+encodeURIComponent(k)+'&d='+id+(q?'&q='+encodeURIComponent(q):'')+(at?'&at='+encodeURIComponent(at):'')}
+  function wire(){
+    var d; try{d=$('frame').contentDocument}catch(e){return} if(!d||d._wired) return; d._wired=1;
+    d.addEventListener('click',function(ev){
+      var a=ev.target&&ev.target.closest?ev.target.closest('a[href]'):null; if(!a||ev.defaultPrevented) return;
+      var h=a.getAttribute('href')||''; if(!h||h.charAt(0)==='#') return;
+      var hi=h.indexOf('#'), frag=hi>=0?h.slice(hi+1):'', base=hi>=0?h.slice(0,hi):h;
+      if(/^blob:/i.test(h)){ var b=blobs[base]; if(b){ev.preventDefault();go(b.id,b.q.replace(/([?&])embed=1&?/,'$1').replace(/[?&]$/,''),frag)} return }
+      if(/^[a-z][a-z0-9+.-]*:/i.test(h)){ if(!/^javascript:/i.test(h)){ev.preventDefault();window.open(h,'_blank','noopener')} return }
+      ev.preventDefault();
+      var qi=base.indexOf('?'), path=qi>=0?base.slice(0,qi):base, q=qi>=0?base.slice(qi):'';
+      if(path.indexOf('../')===0) return go('');
+      var it=byName(path); if(!it) return go(''); go(it.id,q,frag);
+    });
+  }
+  $('frame').addEventListener('load',wire);
+  function route(){ var d=params().d; if(d) open(d); else home() }
+
+  function start(){
+    var k=params().k;
+    if(!k) return fail(UI.noKey);
+    if(!window.crypto||!crypto.subtle) return fail(UI.noCrypto);
+    var raw; try{raw=b64u(k)}catch(e){return fail(UI.damaged)}
+    crypto.subtle.importKey('raw',raw,'AES-GCM',false,['decrypt']).then(function(ck){key=ck;return get('m.bin')}).then(function(buf){man=JSON.parse(new TextDecoder().decode(buf));route()})
+      .catch(function(){fail(UI.wrongKey)});
+  }
+  $('back').onclick=function(){location.hash='k='+encodeURIComponent(params().k)};
+  addEventListener('hashchange',function(){ if(man) route(); else start() });
+  start();
+})();
+</script></body></html>
