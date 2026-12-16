@@ -27,28 +27,33 @@ a.card:hover,a.card:focus{border-color:var(--gov);outline:none}
 #pdf{flex:1;overflow:auto;-webkit-overflow-scrolling:touch;background:#3a3d44;display:none;padding:8px 0 40px}
 #pdf .pg{margin:0 auto 8px;background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.4);position:relative}
 #pdf canvas{display:block;width:100%;height:100%}
+#keyf[hidden]{display:none}#keyf{margin:18px auto 0;padding:0 20px;display:flex;gap:8px;max-width:520px}#keyf input{flex:1;min-width:0;font:inherit;padding:9px 11px;border:1px solid var(--line);border-radius:8px}#keyf button{font:inherit;padding:9px 14px;border:0;border-radius:8px;background:var(--gov);color:#fff;cursor:pointer}
+#aud{display:none;margin:40px auto;width:min(640px,92%)}
 #pn{flex:none;color:#c3c9d8;font-variant-numeric:tabular-nums}
 @media (max-width:640px){#bar{gap:6px;padding:6px 8px;font-size:13px}#tab{display:none}#bar a,#bar button{padding:7px 9px}}
 </style></head><body>
-<div id="msg">Avataan…</div>
+<div id="msg">Avataan…</div><form id="keyf" hidden><input id="keyi" type="password" autocomplete="off" aria-label="key"><button>OK</button></form>
 <main id="home" hidden></main>
-<div id="view"><div id="bar"><button id="back">← Sisällys</button><span id="vt"></span><span id="pn"></span><a id="tab" target="_blank" rel="noopener">Avaa uuteen välilehteen</a><a id="dl">Lataa</a></div><iframe id="frame" title="Document"></iframe><div id="pdf"></div></div>
+<div id="view"><div id="bar"><button id="back">← Sisällys</button><span id="vt"></span><span id="pn"></span><a id="tab" target="_blank" rel="noopener">Avaa uuteen välilehteen</a><a id="dl">Lataa</a></div><iframe id="frame" title="Document"></iframe><div id="pdf"></div><audio id="aud" controls preload="metadata"></audio></div>
 <script>
 (function(){
-  var UI={"lang":"fi","pageTitle":"Jaettu aineisto","opening":"Avataan…","openingItem":"Avataan: ","back":"← Sisällys","newTab":"Avaa uuteen välilehteen","download":"Lataa","updated":" Päivitetty ","pdf":"PDF","slides":"Slides","kb":"kt","cannotOpen":"Dokumenttia ei voitu avata.","noKey":"Tämä sivu aukeaa vain koko linkillä, jossa avain on mukana. Pyydä linkki lähettäjältä.","noCrypto":"Tämä selain ei osaa avata aineistoa (ei Web Cryptoa). Käytä ajantasaista selainta https-yhteydellä.","damaged":"Linkin avain on vioittunut. Pyydä linkki uudelleen.","wrongKey":"Linkin avain ei sovi. Tarkista, että koko linkki kopioitui."};
+  var UI={"lang":"fi","pageTitle":"Jaettu aineisto","opening":"Avataan…","openingItem":"Avataan: ","back":"← Sisällys","newTab":"Avaa uuteen välilehteen","download":"Lataa","updated":" Päivitetty ","pdf":"PDF","slides":"Slides","kb":"kt","cannotOpen":"Dokumenttia ei voitu avata.","noKey":"Tämä aineisto aukeaa vain salasanalla. Liitä salasana alle tai avaa koko linkki.","noCrypto":"Tämä selain ei osaa avata aineistoa (ei Web Cryptoa). Käytä ajantasaista selainta https-yhteydellä.","damaged":"Salasana on vioittunut. Tarkista, että se kopioitui kokonaan.","wrongKey":"Salasana ei sovi. Tarkista, että koko salasana tai linkki kopioitui.","keyPrompt":"Salasana","audio":"Ääni"};
   var $=function(i){return document.getElementById(i)}, key=null, man=null, urls={}, bufs={}, pdfjs=null, cur=null;
   function params(){var o={};location.hash.replace(/^#/,'').split('&').forEach(function(p){var i=p.indexOf('=');if(i>0)o[p.slice(0,i)]=decodeURIComponent(p.slice(i+1))});return o}
   function b64u(s){s=s.replace(/-/g,'+').replace(/_/g,'/');while(s.length%4)s+='=';var b=atob(s),a=new Uint8Array(b.length);for(var i=0;i<b.length;i++)a[i]=b.charCodeAt(i);return a}
-  function fail(t){$('home').hidden=true;$('view').style.display='none';$('msg').style.display='block';$('msg').textContent=t}
+  function fail(t,ask){$('home').hidden=true;$('view').style.display='none';$('msg').style.display='block';$('msg').textContent=t;
+    if(ask&&UI.keyPrompt){$('keyf').hidden=false;$('keyi').placeholder=UI.keyPrompt;$('keyi').value=''}}
+  $('keyf').onsubmit=function(e){e.preventDefault();var v=$('keyi').value.trim().replace(/^.*#k=/,'').split('&')[0];if(!v)return;$('keyf').hidden=true;$('msg').textContent=UI.opening;
+    if(params().k===v)start();else location.hash='k='+encodeURIComponent(v)}
   function get(path){return fetch(path,{cache:'no-cache'}).then(function(r){if(!r.ok)throw new Error('fetch');return r.arrayBuffer()}).then(function(buf){return crypto.subtle.decrypt({name:'AES-GCM',iv:new Uint8Array(buf,0,12)},key,new Uint8Array(buf,12))})}
   function esc(s){return String(s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}
   function home(){
     var k=params().k, h='<h1>'+esc(man.title)+'</h1><p class="sub">'+esc(man.subtitle)+'</p><p class="note">'+esc(man.note)+esc(UI.updated)+esc(man.generated)+'.</p>', g=null;
     man.items.forEach(function(it){
       if(it.group!==g){ if(g!==null)h+='</div>'; g=it.group; h+='<h2>'+esc(g)+'</h2><div class="grid">' }
-      h+='<a class="card" href="#k='+encodeURIComponent(k)+'&d='+it.id+'"><b>'+esc(it.title)+'</b><p>'+esc(it.desc)+'</p><small>'+esc(it.label||(it.mime==='application/pdf'?UI.pdf:UI.slides))+' · '+(it.size<1048576?Math.max(1,Math.round(it.size/1024))+' '+UI.kb:(it.size/1048576).toFixed(1)+' MB')+' · '+esc(it.modified)+'</small></a>';
+      h+='<a class="card" href="#k='+encodeURIComponent(k)+'&d='+it.id+'"><b>'+esc(it.title)+'</b><p>'+esc(it.desc)+'</p><small>'+esc(it.label||(it.mime==='application/pdf'?UI.pdf:it.mime.indexOf('audio/')===0?(UI.audio||'Audio'):UI.slides))+' · '+(it.size<1048576?Math.max(1,Math.round(it.size/1024))+' '+UI.kb:(it.size/1048576).toFixed(1)+' MB')+' · '+esc(it.modified)+'</small></a>';
     });
-    $('home').innerHTML=h+'</div>'; $('msg').style.display='none'; $('view').style.display='none'; $('home').hidden=false; $('frame').removeAttribute('src'); closePdf(); document.title=man.title;
+    $('home').innerHTML=h+'</div>'; $('aud').pause(); $('msg').style.display='none'; $('view').style.display='none'; $('home').hidden=false; $('frame').removeAttribute('src'); closePdf(); document.title=man.title;
   }
   function loadPdfjs(){
     if(pdfjs) return Promise.resolve(pdfjs);
@@ -76,14 +81,15 @@ a.card:hover,a.card:focus{border-color:var(--gov);outline:none}
   }
   function open(id){
     var it=man.items.filter(function(x){return x.id===id})[0]; if(!it) return home();
-    var pdf=it.mime==='application/pdf';
+    var pdf=it.mime==='application/pdf', aud=it.mime.indexOf('audio/')===0;
     $('home').hidden=true; $('msg').style.display='block'; $('msg').textContent=UI.openingItem+it.title+'…';
     var p=(bufs[id]?Promise.resolve(bufs[id]):get(it.blob).then(function(buf){bufs[id]=buf;return buf})).then(function(buf){
-      if(!urls[id])urls[id]=URL.createObjectURL(new Blob([buf],{type:it.mime+(pdf?'':';charset=utf-8')}));
+      if(!urls[id])urls[id]=URL.createObjectURL(new Blob([buf],{type:it.mime+(pdf||aud?'':';charset=utf-8')}));
       return it.name?prefetch().then(function(){return buf}):buf});
-    p.then(function(buf){ var u=urls[id]; $('vt').textContent=it.title; $('tab').href=u; $('dl').href=u; $('dl').setAttribute('download',it.id+(pdf?'.pdf':'.html')); document.title=it.title;
+    p.then(function(buf){ var u=urls[id]; $('vt').textContent=it.title; $('tab').href=u; $('dl').href=u; $('dl').setAttribute('download',it.id+(pdf?'.pdf':aud?(it.ext||'.m4a'):'.html')); $('aud').pause(); $('aud').style.display='none'; document.title=it.title;
         $('view').style.display='flex';
         if(pdf) return showPdf(buf).then(function(){ $('msg').style.display='none' });
+        if(aud){ closePdf(); $('frame').style.display='none'; $('frame').removeAttribute('src'); $('aud').src=u; $('aud').style.display='block'; $('msg').style.display='none'; return }
         closePdf(); $('frame').style.display='block'; var at=params().at; $('frame').src=it.name?pageUrl(it,params().q,at):u+(at?'#'+at:''); $('msg').style.display='none'; setTimeout(function(){try{$('frame').focus()}catch(e){}},300) })
      .catch(function(e){console.error(e);fail(UI.cannotOpen)});
   }
@@ -121,11 +127,12 @@ a.card:hover,a.card:focus{border-color:var(--gov);outline:none}
 
   function start(){
     var k=params().k;
-    if(!k) return fail(UI.noKey);
+    $('keyf').hidden=true;
+    if(!k) return fail(UI.noKey,1);
     if(!window.crypto||!crypto.subtle) return fail(UI.noCrypto);
-    var raw; try{raw=b64u(k)}catch(e){return fail(UI.damaged)}
+    var raw; try{raw=b64u(k)}catch(e){return fail(UI.damaged,1)}
     crypto.subtle.importKey('raw',raw,'AES-GCM',false,['decrypt']).then(function(ck){key=ck;return get('m.bin')}).then(function(buf){man=JSON.parse(new TextDecoder().decode(buf));route()})
-      .catch(function(){fail(UI.wrongKey)});
+      .catch(function(){fail(UI.wrongKey,1)});
   }
   $('back').onclick=function(){location.hash='k='+encodeURIComponent(params().k)};
   addEventListener('hashchange',function(){ if(man) route(); else start() });
